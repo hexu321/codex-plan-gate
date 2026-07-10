@@ -1,0 +1,4 @@
+interface:
+  display_name: "Codex Plan Gate"
+  short_description: "Cross-review implementation plans before coding starts."
+  default_prompt: "Use $codex-plan-gate to have Codex threads review a plan until it is approved before implementation."

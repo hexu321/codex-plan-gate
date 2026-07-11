@@ -1,20 +1,19 @@
 ---
 name: codex-plan-gate
-description: Coordinate a plan-first Codex workflow where one thread writes a local implementation plan, a second thread reviews that plan, and coding starts only after the plan is approved. Use when the user wants Codex/Codex, thread/thread, or thread/sub-agent mutual plan review before implementation, wants the plan stored in local markdown files, or wants to freeze an approved plan before opening an execution worktree.
+description: Coordinate a plan-first Codex workflow where the main task uses fresh planner and reviewer sub-agents, freezes an approved local plan, and starts implementation only in an isolated worktree. Use when the user wants Codex plan review before implementation, wants local markdown planning records, or wants to avoid opening separate planner and reviewer tasks.
 ---
 
 # Codex Plan Gate
 
-Keep planning and implementation separate. Use this skill to make Codex review and revise a plan until the plan is good enough to execute, then hand the approved plan to a separate execution thread.
+Keep planning and implementation separate. The current main task coordinates fresh planner and reviewer sub-agents, then hands the approved plan to an isolated worktree for implementation.
 
 ## Quick Start
 
-1. Keep the planning loop in the main local project checkout.
-2. Create one planner thread and one reviewer thread.
-3. Let the planner own `plan.md`.
-4. Let the reviewer read `plan.md` and write `review-rN.md` or return a structured verdict in-thread.
-5. Repeat only on the plan until the verdict is `PLAN_APPROVED`.
-6. Start a separate execution thread in a worktree only after approval.
+1. Keep the planning loop in the current local project checkout.
+2. The main task creates a fresh planner sub-agent and a fresh reviewer sub-agent; do not create separate top-level tasks for planning or review.
+3. Sub-agents return structured text only. The main task persists that text as the planning records.
+4. Repeat only on the plan until the reviewer returns `PLAN_APPROVED`.
+5. Only then start the execution agent in a new, isolated worktree from the approved branch. Do not automatically carry the current checkout's uncommitted state into that worktree.
 
 Use the following file layout unless the user already has a preferred planning area:
 
@@ -26,43 +25,39 @@ planning/<task-slug>/
 |- plan-approved.md
 ```
 
-Read `references/workflow.md` for the detailed loop and file ownership rules.
-Read `references/prompts.md` when you need ready-to-send prompt templates.
+Read `references/workflow.md` for the detailed loop, ownership rules, and worktree handoff.
+Read `references/prompts.md` when you need ready-to-send child-agent prompts.
 
 ## Thread Roles
 
-- Planner thread:
-  - Read the repo and write `plan.md`.
-  - Revise `plan.md` after each blocked review.
-  - Do not edit source code during the planning loop.
-- Reviewer thread:
-  - Read `plan.md`.
-  - Return only `PLAN_APPROVED` or `PLAN_BLOCKED`.
-  - Write only review notes, never rewrite `plan.md`.
-- Main control thread:
-  - Create and steer the planner and reviewer threads.
+- Planner sub-agent:
+  - Read the repo and return a complete plan or a targeted revision.
+  - Do not edit any file or start implementation.
+- Reviewer sub-agent:
+  - Read the supplied plan and return one structured review.
+  - End with exactly `PLAN_APPROVED` or `PLAN_BLOCKED`.
+  - Do not edit files or rewrite the plan.
+- Main control task:
+  - Spawn, wait for, and steer the planner and reviewer sub-agents.
+  - Persist planner output to `plan.md`, reviewer output to `review-rN.md`, and the approved plan to `plan-approved.md`.
   - Enforce round limits and decide when to stop looping.
 - Optional judge sub-agent:
-  - Use only if subagents are allowed and the same dispute survives multiple rounds.
+  - Use only if the same dispute survives multiple rounds.
   - Give a third opinion on the plan, not on implementation.
 
-## Tool Mapping
+## Agent and Worktree Mapping
 
-- Use `list_projects` to find the saved project.
-- Use `create_thread` with `target.type=project` and `environment.type=local` for the planner and reviewer.
-- Prefer two fresh local threads over `fork_thread` so the reviewer sees less prior reasoning.
-- Use `send_message_to_thread` to pass plan paths, review files, or revised instructions.
-- Use `read_thread` to collect outputs after each round.
-- Use `create_thread` with `environment.type=worktree` only after plan approval.
-- If the approved files are still uncommitted, use the execution worktree from `startingState.type=working-tree` so it can read the approved plan files.
+- Use the native sub-agent controls in the current task to start the planner, reviewer, and (only when needed) judge.
+- Start a fresh reviewer sub-agent for every review round; do not pass it the planner's private reasoning.
+- Give each child only the task, the exact artifact text or path it needs, and its role rules.
+- After approval, create the execution task in an isolated worktree from the source branch (normally the default branch). This is the default even when the planning checkout is dirty.
+- Use a handoff or `working-tree` starting state only when the execution truly needs specific uncommitted files. First inventory those files and verify that a binary diff applies cleanly to a fresh worktree. Do not transfer unrelated untracked files, generated outputs, caches, or another task's edits.
+- Never treat a new chat/task as a substitute for a worktree. A worktree isolates repository files; a task only isolates conversation context.
 
 ## Hard Rules
 
-- One file, one owner:
-  - `plan.md` belongs to the planner.
-  - `review-rN.md` belongs to the reviewer.
-  - `plan-approved.md` is written only after approval.
-- Do not let the reviewer edit `plan.md`.
+- One file, one writer: the main control task persists all planning artifacts from child-agent return values.
+- Do not let planning/review sub-agents edit source code, `plan.md`, or review files.
 - Do not let the planner start coding before `PLAN_APPROVED`.
 - Treat review as a gate for must-fix issues only. Do not block forever on style preferences or speculative improvements.
 - Stop after 2 to 3 review rounds unless the user explicitly wants a longer planning cycle.
@@ -85,11 +80,12 @@ Reject the plan when it is missing critical file ownership, validation steps, ro
 When the final verdict is `PLAN_APPROVED`:
 
 1. Freeze the final plan in `plan-approved.md`.
-2. Start a new execution thread in a worktree.
-3. Give the execution thread only the approved plan and the repo context it needs.
-4. Keep planning and execution separate; if new design questions appear, pause execution and reopen the planning gate instead of silently drifting.
+2. Create a new execution worktree from the approved source branch, not from the dirty planning checkout.
+3. Pass the approved plan's content or a concise summary in the execution prompt; do not use `working-tree` solely to make the local plan file visible.
+4. If uncommitted changes must be transferred, limit them to the named files and verify the transfer before starting the execution task.
+5. Verify the execution task is not using the main checkout. Keep planning and execution separate; if new design questions appear, pause execution and reopen the planning gate instead of silently drifting.
 
 ## References
 
 - `references/workflow.md`: round-by-round workflow, file layout, and stop conditions
-- `references/prompts.md`: prompt templates for planner, reviewer, revision, and executor
+- `references/prompts.md`: prompt templates for planner, reviewer, revision, judge, and executor

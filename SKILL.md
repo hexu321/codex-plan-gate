@@ -1,6 +1,7 @@
 ---
 name: codex-plan-gate
 description: Coordinate a plan-first Codex workflow where the main task uses fresh planner and reviewer sub-agents, freezes an approved local plan, and starts implementation only in an isolated worktree. Use when the user wants Codex plan review before implementation, wants local markdown planning records, or wants to avoid opening separate planner and reviewer tasks.
+disable-model-invocation: true
 ---
 
 # Codex Plan Gate
